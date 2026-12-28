@@ -175,6 +175,16 @@ body{background:#fff;scrollbar-width:none}
 .todo-cat-name{font-size:14px;color:var(--fg,#353b45);font-weight:750;overflow-wrap:anywhere;min-width:0}
 .todo-cat-count{font-size:11px;color:#7e828d;flex:none;font-variant-numeric:tabular-nums}
 .todo-cat-add{width:34px;height:34px;border-radius:50%;background:#fff;color:#373944;font-size:23px;line-height:1;flex:none;padding:0;border:1px solid #00000008;display:grid;place-items:center}
+
+.todo-inline-form{display:flex;align-items:center;gap:9px;margin:8px 0 4px 6px;padding:4px 0 7px;border-bottom:1px solid var(--accent,#a6b4c8);scroll-margin-block:20px 115px;min-width:0}
+.todo-inline-mark{width:25px;height:25px;flex:none;border:1.5px solid var(--accent,#a6b4c8);background:var(--airy-bg,#f3f4f6);border-radius:50%}
+#todoPanel .todo-inline-input{flex:1;width:0;min-width:0;border:0;border-radius:0;box-shadow:none;background:transparent;padding:10px 0;font-size:16px;line-height:1.4;font-weight:500;color:var(--text,#292b35);outline:none}
+#todoPanel .todo-inline-input::placeholder{color:#8b909b}
+.todo-inline-save,.todo-inline-cancel{display:grid;place-items:center;flex:none;width:38px;height:38px;padding:0;border-radius:50%;font-size:20px;line-height:1}
+.todo-inline-save{background:var(--airy-bg,#f4dde8);color:var(--fg,#6b3450)}
+.todo-inline-cancel{background:transparent;color:#8b909b}
+.todo-inline-form:focus-within{border-bottom-width:2px;padding-bottom:6px}
+
 .todo-cat-items{margin:4px 0 0 7px;padding:0}
 #todoPanel .todo-cat-items .task{padding:9px 4px;border-bottom:1px solid #f0f0f3;min-height:50px}
 #todoPanel .todo-cat-items .task:last-child{border-bottom:0}
@@ -274,7 +284,47 @@ function renderTodoDates(){
     b.append(marks);grid.append(b)
   }
 }
-function newTodoTask(cat=''){openTask(null,todoScope==='day'?todoDate:'',cat)}
+let inlineTodo=null;
+const inlineTodoDrafts=new Map();
+const todoDueContext=()=>todoScope==='day'?todoDate:'';
+function newTodoTask(cat=''){
+  if(cat&&!state.cats.some(c=>c.id===cat))return;
+  const due=todoDueContext(),key=JSON.stringify([cat,due]);
+  inlineTodo={cat,due,key};
+  if(taskFilter==='done')taskFilter='all';
+  renderTasks();
+  const input=$('tasklist').querySelector('.todo-inline-input');
+  if(input){
+    if(typeof input.focus==='function')input.focus({preventScroll:true});
+    if(typeof input.scrollIntoView==='function')input.scrollIntoView({block:'nearest',behavior:'auto'});
+  }
+}
+function inlineTodoForm(cat){
+  if(!inlineTodo||inlineTodo.cat!==cat.id||inlineTodo.due!==todoDueContext())return null;
+  const draft=inlineTodo;
+  const form=node('form','todo-inline-form');styles(form,cat);
+  const mark=node('span','todo-inline-mark');mark.setAttribute('aria-hidden','true');
+  const input=node('input','todo-inline-input');
+  input.type='text';input.placeholder='할 일 입력';input.value=inlineTodoDrafts.get(draft.key)||'';
+  input.setAttribute('aria-label',cat.name+' 할 일 입력');
+  input.setAttribute('enterkeyhint','done');input.setAttribute('autocomplete','off');
+  input.oninput=()=>inlineTodoDrafts.set(draft.key,input.value);
+  const submit=node('button','todo-inline-save','✓');submit.type='submit';submit.setAttribute('aria-label','할 일 저장');
+  const cancel=button('todo-inline-cancel','×',()=>{if(inlineTodo?.key===draft.key){inlineTodoDrafts.delete(draft.key);inlineTodo=null;renderTasks()}});
+  cancel.setAttribute('aria-label','입력 취소');
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const name=input.value.trim();
+    if(!name||inlineTodo?.key!==draft.key||draft.due!==todoDueContext()||(draft.cat&&!state.cats.some(c=>c.id===draft.cat)))return;
+    state.tasks.push({id:uid(),name,cat:draft.cat,due:draft.due,priority:'normal',done:false});
+    inlineTodoDrafts.delete(draft.key);inlineTodo=null;
+    if(taskFilter==='done')taskFilter='all';
+    save();render();
+  };
+  input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click()}};
+  form.append(mark,input,submit,cancel);
+  return form;
+}
 function renderTasks(){
   renderTodoDates();
   const globalOpen=state.tasks.filter(t=>!t.done).length;
@@ -297,6 +347,7 @@ function renderTasks(){
     const add=button('todo-cat-add','＋',()=>newTodoTask(cat.id));add.setAttribute('aria-label',cat.name+'에 할 일 추가');
     head.append(swatch,node('span','todo-cat-name',cat.name),node('span','todo-cat-count',taskFilter==='all'?tasks.filter(t=>t.done).length+'/'+tasks.length:String(items.length)),add);
     section.append(head);
+    const composer=inlineTodoForm(cat);if(composer)section.append(composer);
     if(items.length){const body=node('div','todo-cat-items');for(const t of items)body.append(taskRow(t));section.append(body)}
     list.append(section)
   }
